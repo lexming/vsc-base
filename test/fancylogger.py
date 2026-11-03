@@ -610,6 +610,47 @@ class FancyLoggerTest(TestCase):
 
         fancylogger.FANCYLOG_FANCYRECORD = orig
 
+    def test_getlogger_third_party_logger_class(self):
+        """
+        Test that getLogger returns a FancyLogger even when another library has
+        registered its own logger class via logging.setLoggerClass(),
+        e.g. structlog's stdlib.LoggerFactory (which registers its
+        _FixedFindCallerLogger class). Without this, loggers created through
+        logging.getLogger() lack the fancy log methods (raiseException, ...).
+        """
+
+        # a logger class without the fancy log methods,
+        # similar to structlog.stdlib._FixedFindCallerLogger
+        class _FixedFindCallerLogger(logging.Logger):
+            pass
+
+        orig_logger_class = logging.getLoggerClass()
+        logging.setLoggerClass(_FixedFindCallerLogger)
+        try:
+            # the name that fancylogger.getLogger will use (root module name + '.' + name)
+            fullname = '.'.join([fancylogger.getRootLoggerName(), 'test_third_party_class'])
+
+            # a plain logger created while the third-party class is registered
+            plain_logger = logging.getLogger(fullname)
+            self.assertTrue(isinstance(plain_logger, _FixedFindCallerLogger))
+            self.assertFalse(isinstance(plain_logger, fancylogger.FancyLogger))
+
+            # getLogger should return a FancyLogger for this name,
+            # with the fancy log methods available
+            logger = fancylogger.getLogger('test_third_party_class', fname=False)
+            self.assertTrue(isinstance(logger, fancylogger.FancyLogger))
+            self.assertTrue(hasattr(logger, 'raiseException'))
+
+            # the same (now fancy) logger object is kept in the logging manager
+            self.assertIs(plain_logger, logger)
+            self.assertIs(logging.getLogger(fullname), logger)
+
+            # the fancy log methods should work
+            self.assertErrorRegex(Exception, 'thirdpartytest', logger.raiseException, 'thirdpartytest')
+            self.assertTrue('thirdpartytest' in self.read_log())
+        finally:
+            logging.setLoggerClass(orig_logger_class)
+
     def tearDown(self):
         fancylogger.logToFile(self.logfn, enable=False)
         self.handle.close()

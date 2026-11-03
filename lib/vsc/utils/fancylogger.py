@@ -447,6 +447,27 @@ def thread_name():
     return threading.current_thread().name
 
 
+def _as_fancy_logger(logger):
+    """
+    Return ``logger``, making sure it is a FancyLogger instance.
+
+    ``logging.getLogger()`` creates new loggers with the class registered via
+    ``logging.setLoggerClass()``. Other libraries can (re)register their own
+    logger class at runtime; e.g. structlog's ``stdlib.LoggerFactory``
+    registers its ``_FixedFindCallerLogger`` class. In that case
+    ``logging.getLogger()`` may return a logger that is not a FancyLogger and
+    thus lacks the fancy log methods (``raiseException``, ``streamLog``, ...).
+
+    Such logger classes are all plain subclasses of ``logging.Logger``, so
+    the instance can be safely rebound to ``FancyLogger``. This preserves the
+    logger's identity (name, level, handlers, place in the hierarchy), which
+    may already be referenced by other parts of the logging setup.
+    """
+    if not isinstance(logger, FancyLogger):
+        logger.__class__ = FancyLogger
+    return logger
+
+
 def getLogger(name=None, fname=False, clsname=False, fancyrecord=None):
     """
     Returns a Fancylogger instance
@@ -482,6 +503,11 @@ def getLogger(name=None, fname=False, clsname=False, fancyrecord=None):
     fullname = ".".join(nameparts)
 
     logger = logging.getLogger(fullname)
+    # ensure the logger is a FancyLogger, even if another library has registered
+    # its own logger class via logging.setLoggerClass() (e.g. structlog's
+    # stdlib.LoggerFactory), in which case logging.getLogger() would return
+    # a logger without the fancy log methods (raiseException, streamLog, ...)
+    logger = _as_fancy_logger(logger)
     logger.fancyrecord = fancyrecord
     if _env_to_boolean("FANCYLOGGER_GETLOGGER_DEBUG"):
         print("FANCYLOGGER_GETLOGGER_DEBUG")
